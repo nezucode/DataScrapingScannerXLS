@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=9">
+<title>Scanner xls</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: "Courier New", Courier, monospace;
+    background: #EBF3FA;
+    color: #333;
+    min-height: 100vh;
+    padding: 32px;
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: #235E8C;
+    margin-bottom: 4px;
+  }
+
+  .subtitle {
+    font-size: 11px;
+    color: #0E2739;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 32px;
+  }
+
+  #dropzone {
+    border: 2px dashed #333;
+    border-radius: 4px;
+    padding: 48px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    margin-bottom: 12px;
+    background: #A1C9E8;
+  }
+
+  #dropzone:hover, #dropzone.dragover {
+    border-color: #235E8C;
+    background: #F7F9FA;
+  }
+
+  #dropzone p { font-size: 13px; color: #0E2739; letter-spacing: 1px; }
+  #dropzone span { color: #0E2739; text-decoration: underline; }
+  #fileInput { display: none; }
+
+  #fileCount {
+    font-size: 12px;
+    color: #0E2739;
+    margin-bottom: 16px;
+  }
+
+  #btnGenerate {
+    padding: 10px 24px;
+    background: #235E8C;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-size: 14px;
+    cursor: pointer;
+    margin-right: 8px;
+    margin-bottom: 16px;
+  }
+
+  #btnGenerate:hover { background: #555; }
+
+  #status {
+    color: #0E2739;
+    font-size: 13px;
+    margin-bottom: 16px;
+    min-height: 20px;
+  }
+
+  #log {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 16px;
+    font-size: 12px;
+    font-family: monospace;
+    display: none;
+    white-space: pre-wrap;
+    line-height: 1.8;
+  }
+</style>
+</head>
+<body>
+
+<h1>Order Scanner</h1>
+<p class="subtitle">Scan &amp; find items easily</p>
+
+<div id="dropzone" onclick="document.getElementById('fileInput').click()">
+  <p>Drag &amp; drop file <strong>.xls</strong> here</p>
+  <p style="margin-top:8px;">or <span>click here to choose file</span></p>
+</div>
+<input type="file" id="fileInput" accept=".xls,.xlsx" multiple>
+
+<p id="fileCount">No file chosen</p>
+
+<button id="btnGenerate">Generate</button>
+
+<div id="status"></div>
+<div id="log"></div>
+
+<script src="xlsx.full.min.js"></script>
+<script>
+  var selectedFiles = [];
+
+  // Picker file
+  document.getElementById('fileInput').addEventListener('change', function() {
+    selectedFiles = Array.prototype.slice.call(this.files);
+    document.getElementById('fileCount').innerText = selectedFiles.length + ' file dipilih';
+    document.getElementById('status').innerText = 'File siap, klik Generate.';
+  });
+
+  // Drag and drop
+  var dz = document.getElementById('dropzone');
+  dz.addEventListener('dragover', function(e) { e.preventDefault(); dz.style.borderColor = '#235E8C'; });
+  dz.addEventListener('dragleave', function() { dz.style.borderColor = '#333'; });
+  dz.addEventListener('drop', function(e) {
+    e.preventDefault();
+    dz.style.borderColor = '#333';
+    selectedFiles = Array.prototype.slice.call(e.dataTransfer.files);
+    document.getElementById('fileCount').innerText = selectedFiles.length + ' file dipilih';
+    document.getElementById('status').innerText = 'File siap, klik Generate.';
+  });
+
+  // Tombol Generate
+  document.getElementById('btnGenerate').addEventListener('click', function() {
+    if (selectedFiles.length === 0) {
+      document.getElementById('status').innerText = 'ERROR: Belum ada file dipilih.';
+      return;
+    }
+
+    if (typeof XLSX === 'undefined') {
+      document.getElementById('status').innerText = 'ERROR: Library SheetJS belum terload.';
+      return;
+    }
+
+    var logEl = document.getElementById('log');
+    logEl.style.display = 'block';
+    logEl.innerText = 'Processing...';
+    
+    var total = selectedFiles.length;
+    var done = 0;
+    var allResults = []; 
+
+    selectedFiles.forEach(function(file, index) {
+      var reader = new FileReader();
+
+      reader.onload = function(e) {
+        try {
+          var data = new Uint8Array(e.target.result);
+          var wb = XLSX.read(data, { type: 'array' });
+          var ws = wb.Sheets[wb.SheetNames[0]];
+          var rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+          var noOrder = '';
+          var customer = '';
+          var items = [];
+          var tahun = '';
+          var customerRowIndex = -1;
+
+          // 1. CARI NO ORDER & CUSTOMER
+          for (var r = 0; r < rows.length; r++) {
+            for (var c = 0; c < rows[r].length; c++) {
+              var val = String(rows[r][c] || '').trim();
+
+              if (!noOrder && val.match(/[a-zA-Z\/]+\.\d{7}$/)) {
+                noOrder = val;
+                var matchTahun = val.match(/\.(\d{2})/);
+                if (matchTahun) tahun = "20" + matchTahun[1];
+              }
+
+              if (!customer && val.toUpperCase().includes("YOKOHAMA")) {
+                customer = val;
+                customerRowIndex = r;
+              }
+            }
+          }
+
+          // 2. CARI SEMUA ITEM
+          if (customerRowIndex !== -1) {
+            var scanLimit = Math.min(customerRowIndex + 30, rows.length);
+            for (var i = customerRowIndex + 1; i < scanLimit; i++) {
+              var currentRow = rows[i];
+              var rowString = currentRow.join(" ").toUpperCase();
+              if (rowString.includes("TOTAL") || rowString.includes("PAGE") || rowString.includes("SUBTOTAL")) break;
+
+              for (var col = 0; col < currentRow.length; col++) {
+                var cellVal = String(currentRow[col] || '').trim();
+                if (cellVal.length > 5 && isNaN(cellVal) && !cellVal.toUpperCase().includes("YOKOHAMA") && /[a-zA-Z]/.test(cellVal)) {
+                  if (!items.includes(cellVal)) items.push(cellVal);
+                }
+              }
+            }
+          }
+
+          // FORMAT OUTPUT SESUAI SCREENSHOT
+          var resText = 'Order: ' + (noOrder || '-') + '\n' +
+                        'Supplier: ' + (customer || '-') + '\n' +
+                        'Tahun: ' + (tahun || '-') + '\n' +
+                        'Item: ' + (items.length > 0 ? items.join(', ') : '-') + '\n' +
+                        '------------------------------------------';
+          
+          allResults[index] = resText;
+
+        } catch(err) {
+          allResults[index] = 'ERROR FILE ' + file.name + ': ' + err.message + '\n------------------------------------------';
+        }
+
+        done++;
+        if (done === total) {
+          // Gabungkan semua hasil dengan baris baru antar file
+          logEl.innerText = allResults.join('\n');
+          document.getElementById('status').innerText = 'Selesai! ' + total + ' file diproses.';
+        }
+      };
+
+      reader.onerror = function() {
+        allResults[index] = 'ERROR: Gagal membaca ' + file.name + '\n------------------------------------------';
+        done++;
+        if (done === total) logEl.innerText = allResults.join('\n');
+      };
+
+      reader.readAsArrayBuffer(file);
+    });
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=8">
+<title>Scanner xls - Master Data</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Courier New", Courier, monospace;
+    background: #EBF3FA; color: #333; padding: 32px;
+  }
+  h1 { font-size: 22px; font-weight: bold; letter-spacing: 4px; text-transform: uppercase; color: #235E8C; }
+  .subtitle { font-size: 11px; color: #0E2739; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 32px; }
+
+  #dropzone {
+    border: 2px dashed #333; border-radius: 4px; padding: 40px;
+    text-align: center; background: #A1C9E8; margin-bottom: 12px;
+    cursor: default;
+  }
+  
+  #btnGenerate, .btn-clear {
+    padding: 10px 24px; background: #235E8C; color: #fff;
+    border: none; border-radius: 4px; font-size: 14px; cursor: pointer;
+    margin-right: 8px; margin-bottom: 16px;
+  }
+  .btn-clear { background: #cc0000; }
+  #status { color: #0E2739; font-size: 13px; margin-bottom: 16px; font-weight: bold; }
+
+  table { width: 100%; border-collapse: collapse; background: white; font-size: 12px; margin-top: 20px; table-layout: fixed; }
+  th, td { border: 1px solid #ccc; padding: 10px; text-align: left; word-wrap: break-word; }
+  th { background: #235E8C; color: white; text-transform: uppercase; }
+  tr:nth-child(even) { background: #f9f9f9; }
+</style>
+</head>
+<body>
+
+<h1>Order Scanner</h1>
+<p class="subtitle">Master Data Mode</p>
+
+<div id="dropzone">
+  <p>Pilih file <strong>.xls</strong> di bawah ini:</p>
+  <input type="file" id="fileInput" multiple size="50" style="margin-top:15px;">
+  <p style="font-size: 10px; margin-top: 5px;">*Tahan CTRL untuk pilih banyak file sekaligus</p>
+</div>
+
+<button id="btnGenerate">Generate & Simpan Data</button>
+<button class="btn-clear" onclick="hapusData()">Hapus Semua Data</button>
+
+<div id="status">Status: Siap.</div>
+
+<div style="margin-bottom: 10px;">
+  <input type="text" id="txtSearch" placeholder="Cari Customer atau Item..." 
+         style="padding: 8px; width: 300px; font-family: 'Courier New';">
+  <button class="btn-clear" style="background: #555; margin-bottom:0;" onclick="renderTable('tahun')">Urutkan Tahun</button>
+  <button class="btn-clear" style="background: #555; margin-bottom:0;" onclick="renderTable('customer')">Urutkan Nama</button>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width: 10%;">Tahun</th>
+      <th style="width: 25%;">Customer</th>
+      <th style="width: 20%;">No Order</th>
+      <th style="width: 45%;">Daftar Item</th>
+    </tr>
+  </thead>
+  <tbody id="tableBody"></tbody>
+</table>
+
+<script src="xlsx.full.min.js"></script>
+<script>
+  var filesToProcess = [];
+  var inputEl = document.getElementById('fileInput');
+  var statusEl = document.getElementById('status');
+  var searchEl = document.getElementById('txtSearch');
+  var fileCountEl = document.getElementById('fileCount');
+
+  window.onload = function() { renderTable(); };
+
+  inputEl.onchange = function() {
+    filesToProcess = inputEl.files;
+    fileCountEl.innerText = filesToProcess.length + " file siap.";
+  };
+
+  function renderTable(sortBy) {
+    var tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+    
+    var saved = localStorage.getItem('master_scan_data');
+    var data = saved ? JSON.parse(saved) : [];
+    var filter = searchEl.value.toUpperCase();
+
+    // LOGIKA SORTING
+    if (sortBy === 'tahun') {
+      data.sort(function(a, b) { return b.tahun.localeCompare(a.tahun); });
+    } else if (sortBy === 'customer') {
+      data.sort(function(a, b) { return a.customer.localeCompare(b.customer); });
+    }
+
+    // LOGIKA RENDER BARIS KE TABEL
+    for (var i = 0; i < data.length; i++) {
+      var d = data[i];
+      var textMatch = (d.customer + d.items + d.order).toUpperCase();
+      
+      if (textMatch.indexOf(filter) !== -1) {
+        var row = tbody.insertRow(-1);
+        row.insertCell(0).innerHTML = d.tahun;
+        row.insertCell(1).innerHTML = d.customer;
+        row.insertCell(2).innerHTML = d.order;
+        row.insertCell(3).innerHTML = d.items;
+      }
+    }
+  }
+
+  function hapusData() {
+    if (confirm('Hapus semua data di tabel?')) {
+        localStorage.removeItem('master_scan_data');
+        inputEl.value = ""; 
+        fileCountEl.innerText = "No file chosen";
+        filesToProcess = [];
+        statusEl.innerText = "Status: Data dikosongkan.";
+        renderTable();
+    }
+  }
+
+  searchEl.onkeyup = function() { renderTable(); };
+
+  document.getElementById('btnGenerate').onclick = function() {
+    if (!filesToProcess || filesToProcess.length === 0) {
+      alert("Pilih file dulu!");
+      return;
+    }
+
+    statusEl.innerText = "Status: Memproses...";
+    var total = filesToProcess.length;
+    var done = 0;
+    var batchData = [];
+
+    for (var i = 0; i < total; i++) {
+      (function(file) {
+        var reader = new FileReader();
+        reader.onload = function(e) {
+          try {
+            var data = new Uint8Array(e.target.result);
+            var wb = XLSX.read(data, {type: 'array'});
+            var ws = wb.Sheets[wb.SheetNames[0]];
+            var rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+
+            var res = { order: '-', customer: '-', tahun: '-', items: '' };
+            var itemList = [];
+            var itemStartRow = -1;
+            var itemColIndex = -1;
+
+            for (var r = 0; r < rows.length; r++) {
+              var currentRow = rows[r];
+              if (!currentRow) continue;
+              for (var c = 0; c < currentRow.length; c++) {
+                var v = String(currentRow[c] || '').trim();
+                var vUpper = v.toUpperCase();
+                if (vUpper.indexOf("NO. ORDER") !== -1) {
+                  for (var i = 0; i < currentRow.length; i++) {
+                    var cellVal = String(currentRow[i]).trim();
+                    if (cellVal.match(/\.\d{7}$/)) {
+                      res.order = cellVal;
+                      var m = cellVal.match(/\.(\d{2})/);
+                      if (m) res.tahun = "20" + m[1];
+                    }
+                  }
+                }
+                if (vUpper === "CUSTOMER") {
+                  var valInD = String(currentRow[3] || '').trim();
+                  if (valInD !== "" && /[a-zA-Z]/.test(valInD)) {
+                    res.customer = valInD;
+                  } else {
+                    for (var j = 0; j < currentRow.length; j++) {
+                      var cVal = String(currentRow[j]).trim();
+                      if (cVal !== "" && cVal.toUpperCase() !== "CUSTOMER" && /[a-zA-Z]/.test(cVal) && cVal !== res.order) {
+                        res.customer = cVal;
+                        break;
+                      }
+                    }
+                  }
+                }
+                if (vUpper === "ITEM BARANG") {
+                  itemStartRow = r + 1; 
+                  itemColIndex = c;
+                }
+              }
+            }
+
+            if (itemStartRow !== -1 && itemColIndex !== -1) {
+              for (var r2 = itemStartRow; r2 < rows.length; r2++) {
+                var valItem = String(rows[r2][itemColIndex] || '').trim();
+                if (valItem.toUpperCase().indexOf("TOTAL") !== -1) break;
+                if (valItem !== "" && isNaN(valItem) && valItem.length > 2) {
+                  var isDup = false;
+                  for(var k=0; k<itemList.length; k++) { if(itemList[k] === valItem) isDup = true; }
+                  if(!isDup) itemList.push(valItem);
+                }
+              }
+            }
+            res.items = itemList.join(", ");
+            batchData.push(res);
+          } catch(err) { console.log(err.message); }
+
+          done++;
+          if (done === total) finalize(batchData);
+        };
+        reader.readAsArrayBuffer(file);
+      })(filesToProcess[i]);
+    }
+  };
+
+  function finalize(newData) {
+    var old = localStorage.getItem('master_scan_data');
+    var curr = old ? JSON.parse(old) : [];
+    localStorage.setItem('master_scan_data', JSON.stringify(curr.concat(newData)));
+    
+    // Reset input setelah generate selesai
+    inputEl.value = "";
+    fileCountEl.innerText = "No file chosen";
+    filesToProcess = [];
+    
+    statusEl.innerText = "Status: Berhasil memproses " + newData.length + " file.";
+    renderTable();
+  }
+</script>
+</body>
+</html>

@@ -39,15 +39,14 @@
 <p class="subtitle">Master Data Mode</p>
 
 <div id="dropzone">
-  <p>Pilih file <strong>.xls</strong> di bawah ini:</p>
+  <p>Choose file <strong>.xls</strong> below:</p>
   <input type="file" id="fileInput" multiple size="50" style="margin-top:15px;">
-  <p style="font-size: 10px; margin-top: 5px;">*Tahan CTRL untuk pilih banyak file sekaligus</p>
 </div>
 
-<button id="btnGenerate">Generate & Simpan Data</button>
-<button class="btn-clear" onclick="hapusData()">Hapus Semua Data</button>
+<button id="btnGenerate">Generate & Save Data</button>
+<button class="btn-clear" onclick="hapusData()">Delete All Data</button>
 
-<div id="status">Status: Siap.</div>
+<div id="status">Status: Ready.</div>
 
 <div style="margin-bottom: 10px;">
   <input type="text" id="txtSearch" placeholder="Cari Customer atau Item..." 
@@ -76,13 +75,19 @@
   var searchEl = document.getElementById('txtSearch');
   var fileCountEl = document.getElementById('fileCount');
 
-  window.onload = function() { renderTable(); };
-
-  inputEl.onchange = function() {
-    filesToProcess = inputEl.files;
-    fileCountEl.innerText = filesToProcess.length + " file siap.";
+  // Load data pertama kali saat buka browser
+  window.onload = function() { 
+    renderTable(); 
   };
 
+  // Saat pilih file
+  inputEl.onchange = function() {
+    filesToProcess = inputEl.files;
+    fileCountEl.innerText = filesToProcess.length + " files are ready.";
+    statusEl.innerText = "Status: File has been selected.";
+  };
+
+  // Fungsi Render Tabel (Hanya fokus nampilin data)
   function renderTable(sortBy) {
     var tbody = document.getElementById('tableBody');
     tbody.innerHTML = '';
@@ -91,14 +96,14 @@
     var data = saved ? JSON.parse(saved) : [];
     var filter = searchEl.value.toUpperCase();
 
-    // LOGIKA SORTING
+    // Logika Sorting
     if (sortBy === 'tahun') {
       data.sort(function(a, b) { return b.tahun.localeCompare(a.tahun); });
     } else if (sortBy === 'customer') {
       data.sort(function(a, b) { return a.customer.localeCompare(b.customer); });
     }
 
-    // LOGIKA RENDER BARIS KE TABEL
+    // Render baris
     for (var i = 0; i < data.length; i++) {
       var d = data[i];
       var textMatch = (d.customer + d.items + d.order).toUpperCase();
@@ -113,26 +118,34 @@
     }
   }
 
+  // Fungsi Hapus (Langsung Update Tampilan)
   function hapusData() {
-    if (confirm('Hapus semua data di tabel?')) {
+    if (confirm('Delete all the data on the table?')) {
         localStorage.removeItem('master_scan_data');
+        
+        // Reset Input & Label
         inputEl.value = ""; 
-        fileCountEl.innerText = "No file chosen";
+        if(fileCountEl) fileCountEl.innerText = "No file chosen";
         filesToProcess = [];
+        
         statusEl.innerText = "Status: Data dikosongkan.";
+        
+        // Panggil render langsung agar tabel kosong saat itu juga
         renderTable();
     }
   }
 
+  // Fitur Search
   searchEl.onkeyup = function() { renderTable(); };
 
+  // Tombol Generate
   document.getElementById('btnGenerate').onclick = function() {
     if (!filesToProcess || filesToProcess.length === 0) {
-      alert("Pilih file dulu!");
+      alert("Select your file first!");
       return;
     }
 
-    statusEl.innerText = "Status: Memproses...";
+    statusEl.innerText = "Status: In Process...";
     var total = filesToProcess.length;
     var done = 0;
     var batchData = [];
@@ -158,6 +171,7 @@
               for (var c = 0; c < currentRow.length; c++) {
                 var v = String(currentRow[c] || '').trim();
                 var vUpper = v.toUpperCase();
+                
                 if (vUpper.indexOf("NO. ORDER") !== -1) {
                   for (var i = 0; i < currentRow.length; i++) {
                     var cellVal = String(currentRow[i]).trim();
@@ -217,12 +231,14 @@
     var curr = old ? JSON.parse(old) : [];
     localStorage.setItem('master_scan_data', JSON.stringify(curr.concat(newData)));
     
-    // Reset input setelah generate selesai
+    // Reset input dan antrean setelah beres
     inputEl.value = "";
-    fileCountEl.innerText = "No file chosen";
+    if(fileCountEl) fileCountEl.innerText = "No file chosen";
     filesToProcess = [];
     
-    statusEl.innerText = "Status: Berhasil memproses " + newData.length + " file.";
+    statusEl.innerText = "Status: " + newData.length + " files processed and data saved.";
+    
+    // Langsung update tabel tanpa reload
     renderTable();
   }
 </script>
